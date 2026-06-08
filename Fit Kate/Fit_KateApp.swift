@@ -6,12 +6,30 @@
 //
 
 import SwiftUI
+import SwiftData
 
 @main
 struct Fit_KateApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var container = AppContainer()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environment(container)
+                .environment(\.locale, container.settings.locale)
+                .modelContainer(container.modelContainer)
+                .preferredColorScheme(.dark)
+                .onChange(of: scenePhase) { _, newPhase in
+                    switch newPhase {
+                    case .background:
+                        container.sessionCoordinator.engine?.sceneDidEnterBackground()
+                    case .active:
+                        container.sessionCoordinator.engine?.sceneDidBecomeActive()
+                    default:
+                        break
+                    }
+                }
         }
     }
 }
