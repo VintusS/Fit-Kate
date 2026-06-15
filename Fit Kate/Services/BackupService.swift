@@ -95,6 +95,23 @@ enum BackupError: LocalizedError {
         case .missingMedia(let name): "The backup could not include missing media: \(name)"
         }
     }
+
+    func localizedDescription(locale: Locale) -> String {
+        switch self {
+        case .emptyPassword:
+            String(localized: "Enter a backup password.", locale: locale)
+        case .invalidFormat:
+            String(localized: "This is not a valid Fit Kate backup.", locale: locale)
+        case .wrongPassword:
+            String(localized: "The password is incorrect or the backup is damaged.", locale: locale)
+        case .unsupportedVersion:
+            String(localized: "This backup was created by an unsupported app version.", locale: locale)
+        case .keyDerivationFailed:
+            String(localized: "The encryption key could not be created.", locale: locale)
+        case .missingMedia(let name):
+            String(localized: "The backup could not include missing media: \(name)", locale: locale)
+        }
+    }
 }
 
 @MainActor

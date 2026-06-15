@@ -17,9 +17,55 @@ struct CatalogExercise: Identifiable, Hashable {
         instructions[language] ?? instructions[.english] ?? ""
     }
 
+    func muscles(in language: AppLanguage) -> String {
+        Self.localizedMetadata[muscles]?[language] ?? muscles
+    }
+
+    func equipment(in language: AppLanguage) -> String {
+        Self.localizedMetadata[equipment]?[language] ?? equipment
+    }
+
     func reference(in language: AppLanguage) -> ExerciseReference {
         ExerciseReference(id: id, fallbackName: name(in: language))
     }
+
+    private static let localizedMetadata: [String: [AppLanguage: String]] = [
+        "Quads, glutes": [.romanian: "Cvadricepși, fesieri", .russian: "Квадрицепсы, ягодицы"],
+        "Chest, triceps": [.romanian: "Piept, tricepși", .russian: "Грудь, трицепсы"],
+        "Legs, glutes": [.romanian: "Picioare, fesieri", .russian: "Ноги, ягодицы"],
+        "Full body": [.romanian: "Tot corpul", .russian: "Всё тело"],
+        "Core": [.romanian: "Zona centrală", .russian: "Мышцы кора"],
+        "Core, shoulders": [.romanian: "Zona centrală, umeri", .russian: "Мышцы кора, плечи"],
+        "Glutes, hamstrings": [.romanian: "Fesieri, bicepși femurali", .russian: "Ягодицы, задняя поверхность бедра"],
+        "Cardio, legs": [.romanian: "Cardio, picioare", .russian: "Кардио, ноги"],
+        "Hamstrings, back": [.romanian: "Bicepși femurali, spate", .russian: "Задняя поверхность бедра, спина"],
+        "Back, biceps": [.romanian: "Spate, bicepși", .russian: "Спина, бицепсы"],
+        "Shoulders, triceps": [.romanian: "Umeri, tricepși", .russian: "Плечи, трицепсы"],
+        "Biceps": [.romanian: "Bicepși", .russian: "Бицепсы"],
+        "Spine": [.romanian: "Coloană vertebrală", .russian: "Позвоночник"],
+        "Hips, thoracic spine": [.romanian: "Șolduri, coloană toracică", .russian: "Тазобедренные суставы, грудной отдел"],
+        "Hips": [.romanian: "Șolduri", .russian: "Тазобедренные суставы"],
+        "Shoulders": [.romanian: "Umeri", .russian: "Плечи"],
+        "Ankles": [.romanian: "Glezne", .russian: "Голеностопы"],
+        "Upper back": [.romanian: "Partea superioară a spatelui", .russian: "Верх спины"],
+        "Posterior chain": [.romanian: "Lanț posterior", .russian: "Задняя мышечная цепь"],
+        "Hips, ankles": [.romanian: "Șolduri, glezne", .russian: "Тазобедренные суставы, голеностопы"],
+        "Hamstrings": [.romanian: "Bicepși femurali", .russian: "Задняя поверхность бедра"],
+        "Quads": [.romanian: "Cvadricepși", .russian: "Квадрицепсы"],
+        "Calves": [.romanian: "Gambe", .russian: "Икры"],
+        "Back, hips": [.romanian: "Spate, șolduri", .russian: "Спина, тазобедренные суставы"],
+        "Abdominals, spine": [.romanian: "Abdominali, coloană vertebrală", .russian: "Пресс, позвоночник"],
+        "Glutes, hips": [.romanian: "Fesieri, șolduri", .russian: "Ягодицы, тазобедренные суставы"],
+        "Chest, shoulders": [.romanian: "Piept, umeri", .russian: "Грудь, плечи"],
+        "Triceps": [.romanian: "Tricepși", .russian: "Трицепсы"],
+        "Inner thighs": [.romanian: "Interiorul coapselor", .russian: "Внутренняя поверхность бёдер"],
+        "None": [.romanian: "Fără echipament", .russian: "Без оборудования"],
+        "Mat": [.romanian: "Saltea", .russian: "Коврик"],
+        "Dumbbell": [.romanian: "O ganteră", .russian: "Гантель"],
+        "Dumbbells": [.romanian: "Gantere", .russian: "Гантели"],
+        "Wall": [.romanian: "Perete", .russian: "Стена"],
+        "Band": [.romanian: "Bandă elastică", .russian: "Эспандер"]
+    ]
 }
 
 struct ExerciseCatalog {
@@ -91,4 +137,3 @@ struct ExerciseCatalog {
         )
     }
 }
-

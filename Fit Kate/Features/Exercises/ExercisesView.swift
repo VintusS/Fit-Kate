@@ -15,7 +15,7 @@ struct ExercisesView: View {
             (category == nil || $0.category == category) &&
             (searchText.isEmpty ||
              $0.name(in: container.settings.language).localizedCaseInsensitiveContains(searchText) ||
-             $0.muscles.localizedCaseInsensitiveContains(searchText))
+             $0.muscles(in: container.settings.language).localizedCaseInsensitiveContains(searchText))
         }
     }
 
@@ -73,9 +73,15 @@ struct ExercisesView: View {
     private var categoryPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                categoryButton("All", selected: category == nil) { category = nil }
+                categoryButton(
+                    container.settings.language.localized("All"),
+                    selected: category == nil
+                ) { category = nil }
                 ForEach(ExerciseCategory.allCases) { item in
-                    categoryButton(item.title, selected: category == item) { category = item }
+                    categoryButton(
+                        item.title(in: container.settings.language),
+                        selected: category == item
+                    ) { category = item }
                 }
             }
         }
@@ -95,7 +101,9 @@ struct ExercisesView: View {
             exerciseIcon(exercise.symbol, color: color(exercise.category))
             VStack(alignment: .leading, spacing: 4) {
                 Text(exercise.name(in: container.settings.language)).font(.headline).foregroundStyle(.white)
-                Text("\(exercise.muscles) • \(exercise.equipment)")
+                Text(
+                    "\(exercise.muscles(in: container.settings.language)) • \(exercise.equipment(in: container.settings.language))"
+                )
                     .font(.caption).foregroundStyle(FitKateTheme.textSecondary).lineLimit(1)
             }
             Spacer()
@@ -109,7 +117,9 @@ struct ExercisesView: View {
             exerciseIcon(exercise.mediaType == .video ? "video.fill" : "photo.fill", color: color(exercise.category))
             VStack(alignment: .leading, spacing: 4) {
                 Text(exercise.name).font(.headline).foregroundStyle(.white)
-                Text("\(exercise.muscleGroupsText.isEmpty ? exercise.category.title : exercise.muscleGroupsText) • Custom")
+                Text(
+                    "\(exercise.muscleGroupsText.isEmpty ? exercise.category.title(in: container.settings.language) : exercise.muscleGroupsText) • \(container.settings.language.localized("Custom"))"
+                )
                     .font(.caption).foregroundStyle(FitKateTheme.textSecondary).lineLimit(1)
             }
             Spacer()
@@ -164,8 +174,14 @@ struct CatalogExerciseDetailView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(exercise.name(in: container.settings.language))
                             .font(.system(.largeTitle, design: .rounded, weight: .black))
-                        Label(exercise.muscles, systemImage: "figure.strengthtraining.traditional")
-                        Label(exercise.equipment, systemImage: "shippingbox.fill")
+                        Label(
+                            exercise.muscles(in: container.settings.language),
+                            systemImage: "figure.strengthtraining.traditional"
+                        )
+                        Label(
+                            exercise.equipment(in: container.settings.language),
+                            systemImage: "shippingbox.fill"
+                        )
                         Divider().overlay(Color.white.opacity(0.2))
                         Text("Instructions").font(.headline)
                         Text(exercise.instruction(in: container.settings.language))
@@ -198,8 +214,18 @@ struct CustomExerciseDetailView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(exercise.name)
                             .font(.system(.largeTitle, design: .rounded, weight: .black))
-                        Label(exercise.muscleGroupsText.isEmpty ? "Not specified" : exercise.muscleGroupsText, systemImage: "figure.strengthtraining.traditional")
-                        Label(exercise.equipmentText.isEmpty ? "No equipment" : exercise.equipmentText, systemImage: "shippingbox.fill")
+                        Label(
+                            exercise.muscleGroupsText.isEmpty
+                                ? container.settings.language.localized("Not specified")
+                                : exercise.muscleGroupsText,
+                            systemImage: "figure.strengthtraining.traditional"
+                        )
+                        Label(
+                            exercise.equipmentText.isEmpty
+                                ? container.settings.language.localized("No equipment")
+                                : exercise.equipmentText,
+                            systemImage: "shippingbox.fill"
+                        )
                         if !exercise.instructionsText.isEmpty {
                             Divider().overlay(Color.white.opacity(0.2))
                             Text("Instructions").font(.headline)
@@ -288,7 +314,9 @@ struct CustomExerciseEditorView: View {
             Section("Exercise") {
                 TextField("Name", text: $name)
                 Picker("Category", selection: $category) {
-                    ForEach(ExerciseCategory.allCases) { Text($0.title).tag($0) }
+                    ForEach(ExerciseCategory.allCases) {
+                        Text($0.title(in: container.settings.language)).tag($0)
+                    }
                 }
                 TextField("Muscle groups", text: $muscles)
                 TextField("Equipment", text: $equipment)
@@ -320,7 +348,11 @@ struct CustomExerciseEditorView: View {
                 Text("Images are resized to 2048 px. GIFs are limited to 25 MB; videos to 60 seconds and 100 MB.")
             }
         }
-        .navigationTitle(exercise == nil ? "New exercise" : "Edit exercise")
+        .navigationTitle(
+            exercise == nil
+                ? container.settings.language.localized("New exercise")
+                : container.settings.language.localized("Edit exercise")
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -359,6 +391,8 @@ struct CustomExerciseEditorView: View {
             importedPathDuringEditing = result.relativePath
             mediaPath = result.relativePath
             mediaType = result.type
+        } catch let error as MediaStorageError {
+            importStatus = error.localizedDescription(locale: container.settings.locale)
         } catch {
             importStatus = error.localizedDescription
         }

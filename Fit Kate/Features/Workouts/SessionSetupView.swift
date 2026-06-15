@@ -13,7 +13,13 @@ struct SessionSetupView: View {
             Form {
                 Section {
                     LabeledContent("Workout", value: plan.title)
-                    LabeledContent("Duration", value: DurationFormatter.compact(plan.estimatedDuration))
+                    LabeledContent(
+                        "Duration",
+                        value: DurationFormatter.compact(
+                            plan.estimatedDuration,
+                            locale: container.settings.locale
+                        )
+                    )
                     LabeledContent("Blocks", value: "\(plan.blocks.count)")
                 }
 
@@ -83,8 +89,8 @@ struct TrainerAssistantView: View {
     @Environment(AppContainer.self) private var container
     @Environment(\.dismiss) private var dismiss
 
-    @State private var title = "Private circuit"
-    @State private var stationNames = "Squats\nPush-ups\nDumbbell row"
+    @State private var title = ""
+    @State private var stationNames = ""
     @State private var rounds = 3
     @State private var work = 45
     @State private var transition = 15
@@ -92,15 +98,16 @@ struct TrainerAssistantView: View {
     @State private var selectedClientIDs: Set<UUID> = []
     @State private var anonymousNames = ""
     @State private var validationMessage: String?
+    @State private var didInitializeDefaults = false
 
     var body: some View {
         Form {
             Section("Circuit") {
                 TextField("Session name", text: $title)
                 Stepper("Rounds: \(rounds)", value: $rounds, in: 1...30)
-                Stepper("Work: \(DurationFormatter.compact(work))", value: $work, in: 5...3_600, step: 5)
-                Stepper("Transition: \(DurationFormatter.compact(transition))", value: $transition, in: 0...600, step: 5)
-                Stepper("Round rest: \(DurationFormatter.compact(roundRest))", value: $roundRest, in: 0...3_600, step: 5)
+                DurationPickerRow(label: "Work", seconds: $work, range: 5...3_600)
+                DurationPickerRow(label: "Transition", seconds: $transition, range: 0...600)
+                DurationPickerRow(label: "Round rest", seconds: $roundRest, range: 0...3_600)
             }
             Section("Stations, one per line") {
                 TextEditor(text: $stationNames).frame(minHeight: 130)
@@ -136,6 +143,16 @@ struct TrainerAssistantView: View {
         } message: {
             Text(validationMessage ?? "")
         }
+        .onAppear {
+            guard !didInitializeDefaults else { return }
+            title = container.settings.language.localized("Private circuit")
+            stationNames = [
+                container.settings.language.localized("Squats"),
+                container.settings.language.localized("Push-ups"),
+                container.settings.language.localized("Dumbbell row")
+            ].joined(separator: "\n")
+            didInitializeDefaults = true
+        }
     }
 
     private var stations: [CircuitStation] {
@@ -165,7 +182,7 @@ struct TrainerAssistantView: View {
 
     private func launch() {
         guard !stations.isEmpty else {
-            validationMessage = "Add at least one station."
+            validationMessage = container.settings.language.localized("Add at least one station.")
             return
         }
         let plan = WorkoutPlan(

@@ -34,7 +34,7 @@ struct SettingsView: View {
     @State private var backupDocument = BackupDocument()
     @State private var showExporter = false
     @State private var showImporter = false
-    @State private var backupStatus: String?
+    @State private var backupStatus: SettingsOperationStatus?
     @State private var isWorking = false
     @State private var showDeleteConfirmation = false
 
@@ -54,8 +54,13 @@ struct SettingsView: View {
                 Toggle("Haptics", isOn: $settings.hapticsEnabled)
                 Picker("Voice", selection: $settings.voiceIdentifier) {
                     Text("System default").tag(String?.none)
-                    ForEach(settings.availableVoices, id: \.identifier) { voice in
-                        Text(voice.name).tag(String?.some(voice.identifier))
+                    ForEach(settings.availableVoices) { voice in
+                        (
+                            Text(verbatim: voice.name) +
+                            Text(" • ") +
+                            Text(verbatim: voice.quality.title(in: settings.language))
+                        )
+                        .tag(String?.some(voice.id))
                     }
                 }
                 LabeledContent("Rate") {
@@ -70,6 +75,17 @@ struct SettingsView: View {
                 }
                 Button("Preview voice") {
                     container.speechService.speak(settings.cuePhrases.work)
+                }
+            }
+
+            Section("Workout sounds") {
+                Picker("Exercise change sound", selection: $settings.exerciseChangeSound) {
+                    ForEach(ExerciseChangeSound.allCases) { sound in
+                        Text(verbatim: sound.title(in: settings.language)).tag(sound)
+                    }
+                }
+                Button("Preview sound") {
+                    container.speechService.playExerciseChangeSound()
                 }
             }
 
@@ -100,9 +116,9 @@ struct SettingsView: View {
                 .disabled(backupDisabled)
                 if isWorking { ProgressView("Working securely") }
                 if let backupStatus {
-                    Text(backupStatus)
+                    Text(backupStatus.message)
                         .font(.caption)
-                        .foregroundStyle(backupStatus.hasPrefix("Error") ? .red : FitKateTheme.success)
+                        .foregroundStyle(backupStatus.isError ? .red : FitKateTheme.success)
                 }
             } header: {
                 Text("Local backup")
@@ -144,8 +160,10 @@ struct SettingsView: View {
             defaultFilename: "Fit Kate Backup.fitkatebackup"
         ) { result in
             switch result {
-            case .success: backupStatus = "Backup exported successfully."
-            case .failure(let error): backupStatus = "Error: \(error.localizedDescription)"
+            case .success:
+                backupStatus = .success(localized("Backup exported successfully."))
+            case .failure(let error):
+                backupStatus = .failure(localizedError(error))
             }
         }
         .fileImporter(isPresented: $showImporter, allowedContentTypes: [.fitKateBackup, .data]) { result in
@@ -153,7 +171,7 @@ struct SettingsView: View {
             case .success(let url):
                 Task { await restoreBackup(url) }
             case .failure(let error):
-                backupStatus = "Error: \(error.localizedDescription)"
+                backupStatus = .failure(localizedError(error))
             }
         }
         .confirmationDialog("Delete all Fit Kate data?", isPresented: $showDeleteConfirmation, titleVisibility: .visible) {
@@ -164,13 +182,22 @@ struct SettingsView: View {
         } message: {
             Text("Clients, notes, custom exercises, media, sessions, and workout changes will be permanently removed.")
         }
+        .onAppear {
+            settings.validateSelectedVoice()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)) { _ in
+            settings.validateSelectedVoice()
+        }
     }
 
     private var backupDisabled: Bool {
         backupPassword.isEmpty || isWorking || container.sessionCoordinator.isSessionRunning
     }
 
-    private func phraseField(_ label: String, keyPath: WritableKeyPath<CuePhrases, String>) -> some View {
+    private func phraseField(
+        _ label: LocalizedStringKey,
+        keyPath: WritableKeyPath<CuePhrases, String>
+    ) -> some View {
         TextField(label, text: Binding(
             get: { container.settings.cuePhrases[keyPath: keyPath] },
             set: { value in
@@ -194,7 +221,7 @@ struct SettingsView: View {
             backupDocument = BackupDocument(data: data)
             showExporter = true
         } catch {
-            backupStatus = "Error: \(error.localizedDescription)"
+            backupStatus = .failure(localizedError(error))
         }
         isWorking = false
     }
@@ -213,10 +240,37 @@ struct SettingsView: View {
                 settings: container.settings,
                 mediaStorage: container.mediaStorage
             )
-            backupStatus = "Backup restored successfully."
+            backupStatus = .success(localized("Backup restored successfully."))
         } catch {
-            backupStatus = "Error: \(error.localizedDescription)"
+            backupStatus = .failure(localizedError(error))
         }
         isWorking = false
+    }
+
+    private func localized(_ key: String.LocalizationValue) -> String {
+        String(localized: key, locale: container.settings.locale)
+    }
+
+    private func localizedError(_ error: Error) -> String {
+        if let backupError = error as? BackupError {
+            return backupError.localizedDescription(locale: container.settings.locale)
+        }
+        return error.localizedDescription
+    }
+}
+
+private enum SettingsOperationStatus {
+    case success(String)
+    case failure(String)
+
+    var message: String {
+        switch self {
+        case .success(let message), .failure(let message): message
+        }
+    }
+
+    var isError: Bool {
+        if case .failure = self { return true }
+        return false
     }
 }

@@ -15,11 +15,19 @@ enum MediaStorageError: LocalizedError {
     case invalidImage
 
     var errorDescription: String? {
+        localizedDescription(locale: .current)
+    }
+
+    func localizedDescription(locale: Locale) -> String {
         switch self {
-        case .unsupported: "Choose an image, GIF, or video."
-        case .tooLarge: "The selected media is too large."
-        case .videoTooLong: "Videos must be 60 seconds or shorter."
-        case .invalidImage: "The selected image could not be processed."
+        case .unsupported:
+            String(localized: "Choose an image, GIF, or video.", locale: locale)
+        case .tooLarge:
+            String(localized: "The selected media is too large.", locale: locale)
+        case .videoTooLong:
+            String(localized: "Videos must be 60 seconds or shorter.", locale: locale)
+        case .invalidImage:
+            String(localized: "The selected image could not be processed.", locale: locale)
         }
     }
 }

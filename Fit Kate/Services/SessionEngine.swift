@@ -157,10 +157,7 @@ final class SessionEngine {
 
     func previous() {
         guard state == .ready || state == .running || state == .paused else { return }
-        guard currentIndex > 0 else {
-            restartPhase()
-            return
-        }
+        guard currentIndex > 0 else { return }
         currentIndex -= 1
         resetCurrentPhase()
     }
@@ -319,14 +316,14 @@ final class SessionEngine {
            (1...3).contains(displaySeconds),
            !announcedCountdown.contains(displaySeconds) {
             announcedCountdown.insert(displaySeconds)
-            speech.speak("\(displaySeconds)")
+            speech.speakCountdown(displaySeconds)
         }
         if remainingSeconds <= 0 { advance(playEndCue: true) }
     }
 
     private func advance(playEndCue: Bool) {
-        if playEndCue, let kind = currentPhase?.kind, kind == .work || kind == .rest {
-            speech.playPhaseEndDing()
+        if playEndCue {
+            speech.playExerciseChangeSound()
         }
         currentPhase?.assignments.forEach {
             if completionByAssignment[$0.id] == nil {

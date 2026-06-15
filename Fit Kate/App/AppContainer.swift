@@ -25,8 +25,14 @@ final class AppContainer {
         } catch {
             fatalError("Unable to create Fit Kate data store: \(error.localizedDescription)")
         }
-        settings = AppSettings()
-        store = DataStore(context: modelContainer.mainContext)
+        let appSettings = AppSettings()
+        settings = appSettings
+        let dataStore = DataStore(
+            context: modelContainer.mainContext,
+            languageProvider: { appSettings.language }
+        )
+        dataStore.localizeStarterPlans(to: appSettings.language)
+        store = dataStore
         speechService = SpeechService(settings: settings)
         sessionCoordinator = SessionCoordinator(store: store, speech: speechService, settings: settings)
     }

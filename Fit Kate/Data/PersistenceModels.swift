@@ -234,21 +234,25 @@ final class TrainingSession {
     }
 
     var planSnapshot: WorkoutPlanSnapshot {
-        ModelCoding.decode(
-            WorkoutPlanSnapshot.self,
-            from: planSnapshotData,
-            fallback: WorkoutPlanSnapshot(
-                id: UUID(),
-                title: "Workout",
-                category: .custom,
-                blocks: [],
-                createdAt: startedAt
+        get {
+            ModelCoding.decode(
+                WorkoutPlanSnapshot.self,
+                from: planSnapshotData,
+                fallback: WorkoutPlanSnapshot(
+                    id: UUID(),
+                    title: "Workout",
+                    category: .custom,
+                    blocks: [],
+                    createdAt: startedAt
+                )
             )
-        )
+        }
+        set { planSnapshotData = ModelCoding.encode(newValue) }
     }
 
     var status: SessionCompletionStatus {
-        SessionCompletionStatus(rawValue: statusRaw) ?? .stopped
+        get { SessionCompletionStatus(rawValue: statusRaw) ?? .stopped }
+        set { statusRaw = newValue.rawValue }
     }
 
     var participants: [SessionParticipant] {

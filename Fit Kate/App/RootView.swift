@@ -49,5 +49,8 @@ struct RootView: View {
         } message: {
             Text(container.store.lastError ?? coordinator.lastError ?? "")
         }
+        .onChange(of: container.settings.language) { _, language in
+            container.store.localizeStarterPlans(to: language)
+        }
     }
 }

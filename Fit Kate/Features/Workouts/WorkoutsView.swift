@@ -54,9 +54,15 @@ struct WorkoutsView: View {
     private var categoryPicker: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                filterChip("All", selected: category == nil) { category = nil }
+                filterChip(
+                    container.settings.language.localized("All"),
+                    selected: category == nil
+                ) { category = nil }
                 ForEach(WorkoutCategory.allCases) { item in
-                    filterChip(item.title, selected: category == item) { category = item }
+                    filterChip(
+                        item.title(in: container.settings.language),
+                        selected: category == item
+                    ) { category = item }
                 }
             }
         }
@@ -83,7 +89,7 @@ struct WorkoutsView: View {
                 Button {
                     container.store.toggleFavorite(plan)
                 } label: {
-                    Label(plan.isFavorite ? "Favorite" : "Favorite", systemImage: plan.isFavorite ? "star.fill" : "star")
+                    Label("Favorite", systemImage: plan.isFavorite ? "star.fill" : "star")
                 }
                 Spacer()
                 Menu {
@@ -124,9 +130,17 @@ struct WorkoutEditorView: View {
             Section("Workout") {
                 TextField("Name", text: $title)
                 Picker("Category", selection: $category) {
-                    ForEach(WorkoutCategory.allCases) { Text($0.title).tag($0) }
+                    ForEach(WorkoutCategory.allCases) {
+                        Text($0.title(in: container.settings.language)).tag($0)
+                    }
                 }
-                LabeledContent("Estimated time", value: DurationFormatter.compact(blocks.reduce(0) { $0 + $1.estimatedDuration }))
+                LabeledContent(
+                    "Estimated time",
+                    value: DurationFormatter.compact(
+                        blocks.reduce(0) { $0 + $1.estimatedDuration },
+                        locale: container.settings.locale
+                    )
+                )
             }
 
             Section {
@@ -140,7 +154,9 @@ struct WorkoutEditorView: View {
                                 .frame(width: 30)
                             VStack(alignment: .leading) {
                                 Text(block.title).foregroundStyle(.primary)
-                                Text("\(block.kindTitle) • \(DurationFormatter.compact(block.estimatedDuration))")
+                                Text(
+                                    "\(block.kindTitle(in: container.settings.language)) • \(DurationFormatter.compact(block.estimatedDuration, locale: container.settings.locale))"
+                                )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -156,8 +172,11 @@ struct WorkoutEditorView: View {
 
                 Menu {
                     ForEach(BlockType.allCases) { type in
-                        Button(type.title, systemImage: type.icon) {
-                            let block = WorkoutBlockDefinition.defaultBlock(type)
+                        Button(type.title(in: container.settings.language), systemImage: type.icon) {
+                            let block = WorkoutBlockDefinition.defaultBlock(
+                                type,
+                                language: container.settings.language
+                            )
                             blocks.append(block)
                             editingBlock = block
                         }
@@ -175,7 +194,11 @@ struct WorkoutEditorView: View {
                 Text("Drag blocks to arrange warmup, circuits, breaks, and cooldowns.")
             }
         }
-        .navigationTitle(plan == nil ? "New workout" : "Edit workout")
+        .navigationTitle(
+            plan == nil
+                ? container.settings.language.localized("New workout")
+                : container.settings.language.localized("Edit workout")
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
@@ -213,6 +236,8 @@ struct WorkoutEditorView: View {
                 blocks: blocks
             )
             dismiss()
+        } catch let error as WorkoutValidationError {
+            validationMessage = error.localizedDescription(locale: container.settings.locale)
         } catch {
             validationMessage = error.localizedDescription
         }
@@ -232,6 +257,7 @@ struct WorkoutEditorView: View {
 }
 
 struct WorkoutBlockEditorView: View {
+    @Environment(AppContainer.self) private var container
     @Environment(\.dismiss) private var dismiss
     let original: WorkoutBlockDefinition
     let onSave: (WorkoutBlockDefinition) -> Void
@@ -293,7 +319,7 @@ struct WorkoutBlockEditorView: View {
             }
             fields
         }
-        .navigationTitle(original.kindTitle)
+        .navigationTitle(original.kindTitle(in: container.settings.language))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -321,7 +347,7 @@ struct WorkoutBlockEditorView: View {
             }
         case .emom:
             Section("Timing") {
-                Stepper("Minutes: \(minutes)", value: $minutes, in: 1...240)
+                MinutePickerRow(label: "Duration", minutes: $minutes, range: 1...240)
             }
             namesSection("Exercises, one per line")
         case .circuit:
@@ -355,11 +381,15 @@ struct WorkoutBlockEditorView: View {
         }
     }
 
-    private func durationField(_ label: String, value: Binding<Int>, range: ClosedRange<Int>) -> some View {
-        Stepper("\(label): \(DurationFormatter.compact(value.wrappedValue))", value: value, in: range)
+    private func durationField(
+        _ label: LocalizedStringKey,
+        value: Binding<Int>,
+        range: ClosedRange<Int>
+    ) -> some View {
+        DurationPickerRow(label: label, seconds: value, range: range)
     }
 
-    private func namesSection(_ prompt: String) -> some View {
+    private func namesSection(_ prompt: LocalizedStringKey) -> some View {
         Section {
             TextEditor(text: $namesText).frame(minHeight: 120)
         } header: {
@@ -379,9 +409,10 @@ struct WorkoutBlockEditorView: View {
     }
 
     private func makeBlock() -> WorkoutBlockDefinition {
+        let block: WorkoutBlockDefinition
         switch original {
         case .interval(let old):
-            return .interval(IntervalBlock(
+            block = .interval(IntervalBlock(
                 id: old.id,
                 title: title,
                 rounds: rounds,
@@ -390,7 +421,7 @@ struct WorkoutBlockEditorView: View {
                 exercise: names.first.map(reference)
             ))
         case .emom(let old):
-            return .emom(EMOMBlock(id: old.id, title: title, minutes: minutes, exercises: names.map(reference)))
+            block = .emom(EMOMBlock(id: old.id, title: title, minutes: minutes, exercises: names.map(reference)))
         case .circuit(let old):
             let oldStations = old.stations
             let stations = names.enumerated().map { index, name in
@@ -400,7 +431,7 @@ struct WorkoutBlockEditorView: View {
                     exercise: reference(name)
                 )
             }
-            return .circuit(CircuitBlock(
+            block = .circuit(CircuitBlock(
                 id: old.id,
                 title: title,
                 rounds: rounds,
@@ -410,18 +441,21 @@ struct WorkoutBlockEditorView: View {
                 stations: stations
             ))
         case .boxing(let old):
-            return .boxing(BoxingBlock(id: old.id, title: title, rounds: rounds, roundSeconds: workSeconds, restSeconds: restSeconds))
+            block = .boxing(BoxingBlock(id: old.id, title: title, rounds: rounds, roundSeconds: workSeconds, restSeconds: restSeconds))
         case .stretch(let old):
-            return .stretch(StretchBlock(
+            block = .stretch(StretchBlock(
                 id: old.id,
                 title: title,
                 items: names.map { StretchItem(exercise: reference($0), durationSeconds: workSeconds) }
             ))
         case .breakTime(let old):
-            return .breakTime(BreakBlock(id: old.id, title: title, durationSeconds: workSeconds))
+            block = .breakTime(BreakBlock(id: old.id, title: title, durationSeconds: workSeconds))
         case .announcement(let old):
-            return .announcement(AnnouncementBlock(id: old.id, title: title, message: message, durationSeconds: workSeconds))
+            block = .announcement(AnnouncementBlock(id: old.id, title: title, message: message, durationSeconds: workSeconds))
         }
+        return block.normalized(
+            defaultStretchDuration: workSeconds,
+            language: container.settings.language
+        )
     }
 }
-

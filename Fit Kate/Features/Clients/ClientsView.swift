@@ -119,7 +119,11 @@ struct ClientEditorView: View {
                 TextEditor(text: $summary).frame(minHeight: 120)
             }
         }
-        .navigationTitle(client == nil ? "New client" : "Edit client")
+        .navigationTitle(
+            client == nil
+                ? container.settings.language.localized("New client")
+                : container.settings.language.localized("Edit client")
+        )
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -229,7 +233,13 @@ struct ClientDetailView: View {
         HStack {
             metric("\(sessions.count)", "Sessions")
             Divider().overlay(Color.white.opacity(0.2))
-            metric(DurationFormatter.compact(sessions.reduce(0) { $0 + $1.elapsedSeconds }), "Time")
+            metric(
+                DurationFormatter.compact(
+                    sessions.reduce(0) { $0 + $1.elapsedSeconds },
+                    locale: container.settings.locale
+                ),
+                "Time"
+            )
             Divider().overlay(Color.white.opacity(0.2))
             let completed = sessions.flatMap { $0.participants }
                 .flatMap(\.stationResults)
@@ -240,7 +250,7 @@ struct ClientDetailView: View {
         .fitKateCard()
     }
 
-    private func metric(_ value: String, _ label: String) -> some View {
+    private func metric(_ value: String, _ label: LocalizedStringKey) -> some View {
         VStack {
             Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption2).foregroundStyle(FitKateTheme.textSecondary)
@@ -285,16 +295,30 @@ struct ClientDetailView: View {
                 Text("No sessions recorded yet.").foregroundStyle(FitKateTheme.textSecondary)
             }
             ForEach(sessions.prefix(10)) { session in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(session.planSnapshot.title).font(.subheadline.bold())
-                        Text(session.startedAt, format: .dateTime.day().month().year())
-                            .font(.caption).foregroundStyle(FitKateTheme.textSecondary)
+                NavigationLink {
+                    SessionDetailView(session: session)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(session.planSnapshot.title)
+                                .font(.subheadline.bold())
+                                .foregroundStyle(.primary)
+                            Text(session.startedAt, format: .dateTime.day().month().year())
+                                .font(.caption).foregroundStyle(FitKateTheme.textSecondary)
+                        }
+                        Spacer()
+                        Text(DurationFormatter.compact(
+                            session.elapsedSeconds,
+                            locale: container.settings.locale
+                        ))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.primary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
                     }
-                    Spacer()
-                    Text(DurationFormatter.compact(session.elapsedSeconds))
-                        .font(.caption.monospacedDigit())
                 }
+                .buttonStyle(.plain)
                 .padding(.top, 8)
                 .overlay(alignment: .top) { Divider().opacity(0.3) }
             }
@@ -302,7 +326,11 @@ struct ClientDetailView: View {
         .fitKateCard()
     }
 
-    private func detailCard(_ title: String, text: String, icon: String) -> some View {
+    private func detailCard(
+        _ title: LocalizedStringKey,
+        text: String,
+        icon: String
+    ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Label(title, systemImage: icon).font(.headline)
             Text(text).foregroundStyle(FitKateTheme.textSecondary)

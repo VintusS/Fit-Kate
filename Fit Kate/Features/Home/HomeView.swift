@@ -107,14 +107,20 @@ struct HomeView: View {
             stat(value: "\(container.store.sessions.count)", label: "Sessions", icon: "checkmark.circle.fill")
             stat(value: "\(container.store.clients.count)", label: "Clients", icon: "person.fill")
             stat(
-                value: DurationFormatter.compact(container.store.sessions.reduce(0) { $0 + $1.elapsedSeconds }),
+                value: DurationFormatter.clockWithHours(
+                    container.store.sessions.reduce(0) { $0 + $1.elapsedSeconds }
+                ),
                 label: "Coached",
                 icon: "clock.fill"
             )
         }
     }
 
-    private func stat(value: String, label: String, icon: String) -> some View {
+    private func stat(
+        value: String,
+        label: LocalizedStringKey,
+        icon: String
+    ) -> some View {
         VStack(spacing: 7) {
             Image(systemName: icon)
                 .foregroundStyle(FitKateTheme.accent)
@@ -151,36 +157,35 @@ struct HomeView: View {
 
     private var recentSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            sectionTitle("Recent activity", detail: "Last completed sessions")
+            HStack(alignment: .bottom) {
+                sectionTitle("Recent activity", detail: "Last completed sessions")
+                Spacer()
+                NavigationLink("See All") {
+                    SessionsListView()
+                }
+                .font(.subheadline.bold())
+            }
             if container.store.sessions.isEmpty {
                 Text("Your completed sessions will appear here.")
                     .foregroundStyle(FitKateTheme.textSecondary)
                     .fitKateCard()
             } else {
                 ForEach(container.store.sessions.prefix(3)) { session in
-                    HStack(spacing: 12) {
-                        Image(systemName: session.status == .completed ? "checkmark" : "stop.fill")
-                            .font(.headline)
-                            .foregroundStyle(session.status == .completed ? FitKateTheme.success : FitKateTheme.warning)
-                            .frame(width: 40, height: 40)
-                            .background(FitKateTheme.raisedSurface, in: Circle())
-                        VStack(alignment: .leading) {
-                            Text(session.planSnapshot.title).font(.headline)
-                            Text(session.startedAt, format: .dateTime.day().month().hour().minute())
-                                .font(.caption)
-                                .foregroundStyle(FitKateTheme.textSecondary)
-                        }
-                        Spacer()
-                        Text(DurationFormatter.compact(session.elapsedSeconds))
-                            .font(.caption.monospacedDigit())
+                    NavigationLink {
+                        SessionDetailView(session: session)
+                    } label: {
+                        SessionHistoryRow(session: session)
                     }
-                    .fitKateCard()
+                    .buttonStyle(.plain)
                 }
             }
         }
     }
 
-    private func sectionTitle(_ title: String, detail: String) -> some View {
+    private func sectionTitle(
+        _ title: LocalizedStringKey,
+        detail: LocalizedStringKey
+    ) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.title3.bold())
             Text(detail).font(.caption).foregroundStyle(FitKateTheme.textSecondary)
@@ -189,6 +194,7 @@ struct HomeView: View {
 }
 
 struct WorkoutRow: View {
+    @Environment(AppContainer.self) private var container
     let plan: WorkoutPlan
     var compact = false
 
@@ -207,9 +213,12 @@ struct WorkoutRow: View {
                     .font(.headline)
                     .foregroundStyle(FitKateTheme.textPrimary)
                 HStack(spacing: 7) {
-                    Text(plan.category.title)
+                    Text(plan.category.title(in: container.settings.language))
                     Text("•")
-                    Text(DurationFormatter.compact(plan.estimatedDuration))
+                    Text(DurationFormatter.compact(
+                        plan.estimatedDuration,
+                        locale: container.settings.locale
+                    ))
                     Text("•")
                     Text("\(plan.blocks.count) blocks")
                 }
@@ -245,4 +254,3 @@ struct WorkoutRow: View {
         }
     }
 }
-

@@ -1,29 +1,42 @@
 import Foundation
 
 struct WorkoutCompiler {
+    let language: AppLanguage
+
+    init(language: AppLanguage = .english) {
+        self.language = language
+    }
+
     func compile(plan: WorkoutPlanSnapshot, roster: [ParticipantSeed]) throws -> CompiledWorkout {
-        guard !plan.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let normalizedPlan = WorkoutPlanSnapshot(
+            id: plan.id,
+            title: plan.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: plan.category,
+            blocks: plan.blocks.map { $0.normalized(language: language) },
+            createdAt: plan.createdAt
+        )
+        guard !normalizedPlan.title.isEmpty else {
             throw WorkoutValidationError.emptyTitle
         }
-        guard !plan.blocks.isEmpty else { throw WorkoutValidationError.emptyWorkout }
-        guard plan.blocks.reduce(0, { $0 + $1.estimatedDuration }) <= 28_800 else {
+        guard !normalizedPlan.blocks.isEmpty else { throw WorkoutValidationError.emptyWorkout }
+        guard normalizedPlan.blocks.reduce(0, { $0 + $1.estimatedDuration }) <= 28_800 else {
             throw WorkoutValidationError.tooLong
         }
 
         var phases = [
             RuntimePhase(
                 kind: .prepare,
-                title: "Get ready",
+                title: language.localized("Get ready"),
                 durationSeconds: 5,
-                announcement: "Get ready"
+                announcement: language.localized("Get ready")
             )
         ]
 
-        for block in plan.blocks {
+        for block in normalizedPlan.blocks {
             phases.append(contentsOf: try compile(block: block, roster: roster))
         }
 
-        return CompiledWorkout(plan: plan, participants: roster, phases: phases)
+        return CompiledWorkout(plan: normalizedPlan, participants: roster, phases: phases)
     }
 
     private func compile(block: WorkoutBlockDefinition, roster: [ParticipantSeed]) throws -> [RuntimePhase] {
@@ -37,7 +50,7 @@ struct WorkoutCompiler {
                 phases.append(RuntimePhase(
                     kind: .work,
                     title: interval.exercise?.fallbackName ?? interval.title,
-                    subtitle: "Round \(round) of \(interval.rounds)",
+                    subtitle: language.localized("Round \(round) of \(interval.rounds)"),
                     durationSeconds: interval.workSeconds,
                     round: round,
                     totalRounds: interval.rounds
@@ -45,8 +58,8 @@ struct WorkoutCompiler {
                 if interval.restSeconds > 0, round < interval.rounds {
                     phases.append(RuntimePhase(
                         kind: .rest,
-                        title: "Rest",
-                        subtitle: "Next: round \(round + 1)",
+                        title: language.localized("Rest"),
+                        subtitle: language.localized("Next: round \(round + 1)"),
                         durationSeconds: interval.restSeconds,
                         round: round,
                         totalRounds: interval.rounds
@@ -64,7 +77,7 @@ struct WorkoutCompiler {
                 return RuntimePhase(
                     kind: .work,
                     title: exercise,
-                    subtitle: "Minute \(minute) of \(emom.minutes)",
+                    subtitle: language.localized("Minute \(minute) of \(emom.minutes)"),
                     durationSeconds: 60,
                     round: minute,
                     totalRounds: emom.minutes
@@ -72,7 +85,11 @@ struct WorkoutCompiler {
             }
 
         case .circuit(let circuit):
-            guard circuit.rounds > 0, circuit.workSeconds > 0, !circuit.stations.isEmpty else {
+            guard circuit.rounds > 0,
+                  circuit.workSeconds > 0,
+                  circuit.transitionSeconds >= 0,
+                  circuit.roundRestSeconds >= 0,
+                  !circuit.stations.isEmpty else {
                 throw WorkoutValidationError.noStations
             }
             return compileCircuit(circuit, roster: roster)
@@ -86,7 +103,7 @@ struct WorkoutCompiler {
                 phases.append(RuntimePhase(
                     kind: .work,
                     title: boxing.title,
-                    subtitle: "Round \(round) of \(boxing.rounds)",
+                    subtitle: language.localized("Round \(round) of \(boxing.rounds)"),
                     durationSeconds: boxing.roundSeconds,
                     round: round,
                     totalRounds: boxing.rounds
@@ -94,8 +111,8 @@ struct WorkoutCompiler {
                 if boxing.restSeconds > 0, round < boxing.rounds {
                     phases.append(RuntimePhase(
                         kind: .rest,
-                        title: "Corner rest",
-                        subtitle: "Next: round \(round + 1)",
+                        title: language.localized("Corner rest"),
+                        subtitle: language.localized("Next: round \(round + 1)"),
                         durationSeconds: boxing.restSeconds,
                         round: round,
                         totalRounds: boxing.rounds
@@ -105,7 +122,10 @@ struct WorkoutCompiler {
             return phases
 
         case .stretch(let stretch):
-            guard !stretch.items.isEmpty else { throw WorkoutValidationError.invalidDuration(stretch.title) }
+            guard !stretch.items.isEmpty,
+                  stretch.items.allSatisfy({ $0.durationSeconds > 0 }) else {
+                throw WorkoutValidationError.invalidDuration(stretch.title)
+            }
             return stretch.items.map {
                 RuntimePhase(
                     kind: .work,
@@ -153,8 +173,10 @@ struct WorkoutCompiler {
                 let station = circuit.stations[rotation]
                 phases.append(RuntimePhase(
                     kind: .work,
-                    title: roster.isEmpty ? (station.exercise?.fallbackName ?? station.name) : "Rotation \(rotation + 1)",
-                    subtitle: "Round \(round) of \(circuit.rounds)",
+                    title: roster.isEmpty
+                        ? (station.exercise?.fallbackName ?? station.name)
+                        : language.localized("Rotation \(rotation + 1)"),
+                    subtitle: language.localized("Round \(round) of \(circuit.rounds)"),
                     durationSeconds: circuit.workSeconds,
                     round: round,
                     totalRounds: circuit.rounds,
@@ -165,8 +187,10 @@ struct WorkoutCompiler {
                 if circuit.transitionSeconds > 0 {
                     phases.append(RuntimePhase(
                         kind: .transition,
-                        title: "Change stations",
-                        subtitle: rotation + 1 == circuit.stations.count ? "Round complete" : "Next rotation",
+                        title: language.localized("Change stations"),
+                        subtitle: rotation + 1 == circuit.stations.count
+                            ? language.localized("Round complete")
+                            : language.localized("Next rotation"),
                         durationSeconds: circuit.transitionSeconds,
                         round: round,
                         totalRounds: circuit.rounds,
@@ -178,8 +202,8 @@ struct WorkoutCompiler {
             if circuit.roundRestSeconds > 0, round < circuit.rounds {
                 phases.append(RuntimePhase(
                     kind: .rest,
-                    title: "Round rest",
-                    subtitle: "Next: round \(round + 1)",
+                    title: language.localized("Round rest"),
+                    subtitle: language.localized("Next: round \(round + 1)"),
                     durationSeconds: circuit.roundRestSeconds,
                     round: round,
                     totalRounds: circuit.rounds
@@ -189,4 +213,3 @@ struct WorkoutCompiler {
         return phases
     }
 }
-

@@ -4,7 +4,7 @@ struct OnboardingView: View {
     @Environment(AppContainer.self) private var container
     @State private var page = 0
 
-    private let pages: [(String, String, String)] = [
+    private let pages: [(String, LocalizedStringKey, LocalizedStringKey)] = [
         ("bolt.fill", "Own the session", "Launch saved workouts, build full classes, and control every phase with trainer-sized controls."),
         ("speaker.wave.3.fill", "Coach without watching", "Fit Kate announces work, rest, countdowns, rounds, and station changes over your music."),
         ("lock.shield.fill", "Private by design", "Client notes and session history stay on this iPhone. Encrypted backups are always under your control.")
@@ -52,7 +52,11 @@ struct OnboardingView: View {
                         container.settings.hasCompletedOnboarding = true
                     }
                 } label: {
-                    Text(page == pages.count - 1 ? "Start coaching" : "Continue")
+                    Text(
+                        page == pages.count - 1
+                            ? container.settings.language.localized("Start coaching")
+                            : container.settings.language.localized("Continue")
+                    )
                         .font(.headline)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)

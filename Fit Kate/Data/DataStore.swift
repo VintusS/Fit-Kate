@@ -6,6 +6,7 @@ import SwiftData
 @Observable
 final class DataStore {
     private let context: ModelContext
+    private let languageProvider: () -> AppLanguage
 
     private(set) var plans: [WorkoutPlan] = []
     private(set) var clients: [TrainerClient] = []
@@ -13,8 +14,12 @@ final class DataStore {
     private(set) var sessions: [TrainingSession] = []
     var lastError: String?
 
-    init(context: ModelContext) {
+    init(
+        context: ModelContext,
+        languageProvider: @escaping () -> AppLanguage = { .english }
+    ) {
         self.context = context
+        self.languageProvider = languageProvider
         refresh()
         seedIfNeeded()
     }
@@ -40,7 +45,7 @@ final class DataStore {
 
     private func seedIfNeeded() {
         guard plans.isEmpty else { return }
-        StarterContent.plans().forEach(context.insert)
+        StarterContent.plans(language: languageProvider()).forEach(context.insert)
         save()
     }
 
@@ -59,21 +64,23 @@ final class DataStore {
         category: WorkoutCategory,
         blocks: [WorkoutBlockDefinition]
     ) throws {
-        try validatePlan(title: title, blocks: blocks)
+        let language = languageProvider()
+        let normalizedBlocks = blocks.map { $0.normalized(language: language) }
+        try validatePlan(title: title, blocks: normalizedBlocks)
         if let existing {
             existing.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             existing.category = category
-            existing.blocks = blocks
+            existing.blocks = normalizedBlocks
             existing.updatedAt = Date()
         } else {
-            context.insert(WorkoutPlan(title: title, category: category, blocks: blocks))
+            context.insert(WorkoutPlan(title: title, category: category, blocks: normalizedBlocks))
         }
         save()
     }
 
     func duplicate(_ plan: WorkoutPlan) {
         context.insert(WorkoutPlan(
-            title: "\(plan.title) Copy",
+            title: "\(plan.title) \(languageProvider().localized("Copy"))",
             category: plan.category,
             blocks: plan.blocks
         ))
@@ -131,7 +138,7 @@ final class DataStore {
             var changed = false
             for index in participants.indices where participants[index].clientID == client.id {
                 participants[index].clientID = nil
-                participants[index].nameSnapshot = "Former client"
+                participants[index].nameSnapshot = languageProvider().localized("Former client")
                 changed = true
             }
             if changed { session.participants = participants }
@@ -183,6 +190,50 @@ final class DataStore {
         save()
     }
 
+    func updateSession(
+        _ session: TrainingSession,
+        planSnapshot: WorkoutPlanSnapshot,
+        startedAt: Date,
+        elapsedSeconds: Int,
+        status: SessionCompletionStatus,
+        participants: [SessionParticipant],
+        notes: String
+    ) throws {
+        let language = languageProvider()
+        let normalizedBlocks = planSnapshot.blocks.map { $0.normalized(language: language) }
+        try validatePlan(title: planSnapshot.title, blocks: normalizedBlocks)
+        let normalizedSnapshot = WorkoutPlanSnapshot(
+            id: planSnapshot.id,
+            title: planSnapshot.title.trimmingCharacters(in: .whitespacesAndNewlines),
+            category: planSnapshot.category,
+            blocks: normalizedBlocks,
+            createdAt: planSnapshot.createdAt
+        )
+        let duration = min(max(0, elapsedSeconds), 28_800)
+
+        do {
+            try context.transaction {
+                session.planSnapshot = normalizedSnapshot
+                session.startedAt = startedAt
+                session.elapsedSeconds = duration
+                session.endedAt = startedAt.addingTimeInterval(TimeInterval(duration))
+                session.status = status
+                session.participants = participants
+                session.notes = notes
+                try context.save()
+            }
+            refresh()
+        } catch {
+            lastError = error.localizedDescription
+            throw error
+        }
+    }
+
+    func delete(_ session: TrainingSession) {
+        context.delete(session)
+        save()
+    }
+
     func sessions(for clientID: UUID) -> [TrainingSession] {
         sessions.filter { session in
             session.participants.contains { $0.clientID == clientID }
@@ -190,21 +241,17 @@ final class DataStore {
     }
 
     func validatePlan(title: String, blocks: [WorkoutBlockDefinition]) throws {
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw WorkoutValidationError.emptyTitle
-        }
-        guard !blocks.isEmpty else { throw WorkoutValidationError.emptyWorkout }
-        for block in blocks {
-            guard block.estimatedDuration > 0 else {
-                throw WorkoutValidationError.invalidDuration(block.title)
-            }
-            if case .circuit(let circuit) = block, circuit.stations.isEmpty {
-                throw WorkoutValidationError.noStations
-            }
-        }
-        guard blocks.reduce(0, { $0 + $1.estimatedDuration }) <= 28_800 else {
-            throw WorkoutValidationError.tooLong
-        }
+        let language = languageProvider()
+        _ = try WorkoutCompiler(language: language).compile(
+            plan: WorkoutPlanSnapshot(
+                id: UUID(),
+                title: title,
+                category: .custom,
+                blocks: blocks.map { $0.normalized(language: language) },
+                createdAt: Date()
+            ),
+            roster: []
+        )
     }
 
     func deleteAllUserData() {
@@ -219,6 +266,26 @@ final class DataStore {
         } catch {
             lastError = error.localizedDescription
         }
+    }
+
+    func localizeStarterPlans(to language: AppLanguage) {
+        var changed = false
+        for plan in plans where plan.isStarter {
+            guard let localized = StarterContent.localizedStarter(
+                title: plan.title,
+                blocks: plan.blocks,
+                language: language
+            ) else {
+                continue
+            }
+            if plan.title != localized.title || plan.blocks != localized.blocks {
+                plan.title = localized.title
+                plan.blocks = localized.blocks
+                plan.updatedAt = Date()
+                changed = true
+            }
+        }
+        if changed { save() }
     }
 
     var contextForBackup: ModelContext { context }

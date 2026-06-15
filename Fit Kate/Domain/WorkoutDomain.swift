@@ -10,12 +10,16 @@ enum AppLanguage: String, CaseIterable, Codable, Identifiable {
     var title: String {
         switch self {
         case .english: "English"
-        case .romanian: "Romana"
+        case .romanian: "Română"
         case .russian: "Русский"
         }
     }
 
     var locale: Locale { Locale(identifier: rawValue) }
+
+    func localized(_ key: String.LocalizationValue) -> String {
+        String(localized: key, locale: locale)
+    }
 }
 
 enum WorkoutCategory: String, CaseIterable, Codable, Identifiable {
@@ -28,7 +32,18 @@ enum WorkoutCategory: String, CaseIterable, Codable, Identifiable {
     case custom
 
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .hiit: language.localized("HIIT")
+        case .strength: language.localized("Strength")
+        case .circuit: language.localized("Circuit")
+        case .boxing: language.localized("Boxing")
+        case .mobility: language.localized("Mobility")
+        case .recovery: language.localized("Recovery")
+        case .custom: language.localized("Custom")
+        }
+    }
 }
 
 enum ExerciseCategory: String, CaseIterable, Codable, Identifiable {
@@ -38,7 +53,15 @@ enum ExerciseCategory: String, CaseIterable, Codable, Identifiable {
     case stretching
 
     var id: String { rawValue }
-    var title: String { rawValue.capitalized }
+
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .bodyweight: language.localized("Bodyweight")
+        case .dumbbell: language.localized("Dumbbell")
+        case .mobility: language.localized("Mobility")
+        case .stretching: language.localized("Stretching")
+        }
+    }
 }
 
 struct ExerciseReference: Codable, Hashable, Identifiable {
@@ -148,19 +171,112 @@ enum WorkoutBlockDefinition: Codable, Hashable, Identifiable {
         }
     }
 
-    var kindTitle: String {
+    var normalized: WorkoutBlockDefinition {
+        normalized(defaultStretchDuration: 30, language: .english)
+    }
+
+    func normalized(
+        defaultStretchDuration: Int = 30,
+        language: AppLanguage = .english
+    ) -> WorkoutBlockDefinition {
+        let fallbackTitle = kindTitle(in: language)
+
         switch self {
-        case .interval: "Intervals"
-        case .emom: "EMOM"
-        case .circuit: "Circuit"
-        case .boxing: "Boxing"
-        case .stretch: "Stretching"
-        case .breakTime: "Break"
-        case .announcement: "Announcement"
+        case .interval(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            let exerciseName = value.exercise?.fallbackName.trimmed(or: value.title) ?? value.title
+            value.exercise = ExerciseReference(
+                id: value.exercise?.id ?? "inline.\(value.id.uuidString)",
+                fallbackName: exerciseName
+            )
+            return .interval(value)
+
+        case .emom(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            value.exercises = normalizedReferences(value.exercises, fallbackName: value.title, idPrefix: "emom.\(value.id.uuidString)")
+            return .emom(value)
+
+        case .circuit(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            let stations = value.stations.compactMap { station -> CircuitStation? in
+                let name = station.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                let exerciseName = station.exercise?.fallbackName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let resolvedName = name.isEmpty ? exerciseName : name
+                guard !resolvedName.isEmpty else { return nil }
+                return CircuitStation(
+                    id: station.id,
+                    name: resolvedName,
+                    exercise: ExerciseReference(
+                        id: station.exercise?.id ?? "circuit.\(station.id.uuidString)",
+                        fallbackName: exerciseName.isEmpty ? resolvedName : exerciseName
+                    )
+                )
+            }
+            value.stations = stations.isEmpty
+                ? [CircuitStation(
+                    id: value.id,
+                    name: value.title,
+                    exercise: ExerciseReference(id: "circuit.\(value.id.uuidString)", fallbackName: value.title)
+                )]
+                : stations
+            return .circuit(value)
+
+        case .boxing(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            return .boxing(value)
+
+        case .stretch(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            let items = value.items.compactMap { item -> StretchItem? in
+                let name = item.exercise.fallbackName.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !name.isEmpty else { return nil }
+                return StretchItem(
+                    id: item.id,
+                    exercise: ExerciseReference(id: item.exercise.id, fallbackName: name),
+                    durationSeconds: item.durationSeconds
+                )
+            }
+            value.items = items.isEmpty
+                ? [StretchItem(
+                    id: value.id,
+                    exercise: ExerciseReference(id: "stretch.\(value.id.uuidString)", fallbackName: value.title),
+                    durationSeconds: max(1, defaultStretchDuration)
+                )]
+                : items
+            return .stretch(value)
+
+        case .breakTime(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            return .breakTime(value)
+
+        case .announcement(var value):
+            value.title = value.title.trimmed(or: fallbackTitle)
+            value.message = value.message.trimmed(or: value.title)
+            return .announcement(value)
+        }
+    }
+
+    var kindTitle: String {
+        kindTitle(in: .english)
+    }
+
+    func kindTitle(in language: AppLanguage) -> String {
+        switch self {
+        case .interval: language.localized("Intervals")
+        case .emom: language.localized("EMOM")
+        case .circuit: language.localized("Circuit")
+        case .boxing: language.localized("Boxing")
+        case .stretch: language.localized("Stretching")
+        case .breakTime: language.localized("Break")
+        case .announcement: language.localized("Announcement")
         }
     }
 
     var estimatedDuration: Int {
+        normalized.rawEstimatedDuration
+    }
+
+    private var rawEstimatedDuration: Int {
         switch self {
         case .interval(let value):
             return value.rounds * value.workSeconds + max(0, value.rounds - 1) * value.restSeconds
@@ -180,19 +296,63 @@ enum WorkoutBlockDefinition: Codable, Hashable, Identifiable {
         }
     }
 
-    static func defaultBlock(_ type: BlockType) -> WorkoutBlockDefinition {
-        switch type {
-        case .interval: .interval(IntervalBlock())
-        case .emom: .emom(EMOMBlock())
-        case .circuit: .circuit(CircuitBlock())
-        case .boxing: .boxing(BoxingBlock())
-        case .stretch:
-            .stretch(StretchBlock(items: [
-                StretchItem(exercise: ExerciseReference(id: "stretch.hamstring", fallbackName: "Hamstring stretch"))
-            ]))
-        case .breakTime: .breakTime(BreakBlock())
-        case .announcement: .announcement(AnnouncementBlock())
+    private func normalizedReferences(
+        _ references: [ExerciseReference],
+        fallbackName: String,
+        idPrefix: String
+    ) -> [ExerciseReference] {
+        let normalized = references.compactMap { reference -> ExerciseReference? in
+            let name = reference.fallbackName.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !name.isEmpty else { return nil }
+            return ExerciseReference(id: reference.id, fallbackName: name)
         }
+        return normalized.isEmpty
+            ? [ExerciseReference(id: "\(idPrefix).0", fallbackName: fallbackName)]
+            : normalized
+    }
+
+    static func defaultBlock(
+        _ type: BlockType,
+        language: AppLanguage = .english
+    ) -> WorkoutBlockDefinition {
+        switch type {
+        case .interval:
+            .interval(IntervalBlock(title: language.localized("Intervals")))
+        case .emom:
+            .emom(EMOMBlock(title: language.localized("EMOM")))
+        case .circuit:
+            .circuit(CircuitBlock(
+                title: language.localized("Circuit"),
+                stations: [
+                    CircuitStation(name: language.localized("Station 1")),
+                    CircuitStation(name: language.localized("Station 2")),
+                    CircuitStation(name: language.localized("Station 3"))
+                ]
+            ))
+        case .boxing:
+            .boxing(BoxingBlock(title: language.localized("Boxing")))
+        case .stretch:
+            .stretch(StretchBlock(title: language.localized("Stretching"), items: [
+                StretchItem(exercise: ExerciseReference(
+                    id: "stretch.hamstring",
+                    fallbackName: language.localized("Hamstring stretch")
+                ))
+            ]))
+        case .breakTime:
+            .breakTime(BreakBlock(title: language.localized("Water break")))
+        case .announcement:
+            .announcement(AnnouncementBlock(
+                title: language.localized("Coach announcement"),
+                message: language.localized("Get ready")
+            ))
+        }
+    }
+}
+
+private extension String {
+    func trimmed(or fallback: String) -> String {
+        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? fallback : trimmed
     }
 }
 
@@ -208,14 +368,18 @@ enum BlockType: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 
     var title: String {
+        title(in: .english)
+    }
+
+    func title(in language: AppLanguage) -> String {
         switch self {
-        case .interval: "Intervals"
-        case .emom: "EMOM"
-        case .circuit: "Circuit"
-        case .boxing: "Boxing"
-        case .stretch: "Stretching"
-        case .breakTime: "Break"
-        case .announcement: "Announcement"
+        case .interval: language.localized("Intervals")
+        case .emom: language.localized("EMOM")
+        case .circuit: language.localized("Circuit")
+        case .boxing: language.localized("Boxing")
+        case .stretch: language.localized("Stretching")
+        case .breakTime: language.localized("Break")
+        case .announcement: language.localized("Announcement")
         }
     }
 
@@ -274,9 +438,16 @@ struct SessionParticipant: Codable, Hashable, Identifiable {
     var stationResults: [StationResult]
 }
 
-enum SessionCompletionStatus: String, Codable {
+enum SessionCompletionStatus: String, Codable, CaseIterable {
     case completed
     case stopped
+
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .completed: language.localized("Completed")
+        case .stopped: language.localized("Stopped")
+        }
+    }
 }
 
 struct ParticipantSeed: Codable, Hashable, Identifiable {
@@ -292,6 +463,17 @@ enum RuntimePhaseKind: String, Codable {
     case transition
     case announcement
     case complete
+
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .prepare: language.localized("Prepare")
+        case .work: language.localized("Work")
+        case .rest: language.localized("Rest")
+        case .transition: language.localized("Transition")
+        case .announcement: language.localized("Announcement")
+        case .complete: language.localized("Complete")
+        }
+    }
 }
 
 struct ParticipantAssignment: Codable, Hashable, Identifiable {
@@ -333,12 +515,21 @@ enum WorkoutValidationError: LocalizedError, Identifiable {
     var id: String { errorDescription ?? "validation" }
 
     var errorDescription: String? {
+        localizedDescription(locale: .current)
+    }
+
+    func localizedDescription(locale: Locale) -> String {
         switch self {
-        case .emptyTitle: "Give the workout a name."
-        case .emptyWorkout: "Add at least one workout block."
-        case .invalidDuration(let title): "\(title) has an invalid duration."
-        case .noStations: "A circuit needs at least one station."
-        case .tooLong: "Workouts cannot be longer than eight hours."
+        case .emptyTitle:
+            String(localized: "Give the workout a name.", locale: locale)
+        case .emptyWorkout:
+            String(localized: "Add at least one workout block.", locale: locale)
+        case .invalidDuration(let title):
+            String(localized: "\(title) has an invalid duration.", locale: locale)
+        case .noStations:
+            String(localized: "A circuit needs at least one station.", locale: locale)
+        case .tooLong:
+            String(localized: "Workouts cannot be longer than eight hours.", locale: locale)
         }
     }
 }
@@ -355,13 +546,45 @@ enum DurationFormatter {
         return String(format: "%02d:%02d", minutes, remainder)
     }
 
-    static func compact(_ totalSeconds: Int) -> String {
+    static func clockWithHours(_ totalSeconds: Int) -> String {
+        let seconds = max(0, totalSeconds)
+        return String(
+            format: "%02d:%02d:%02d",
+            seconds / 3_600,
+            (seconds % 3_600) / 60,
+            seconds % 60
+        )
+    }
+
+    static func compact(_ totalSeconds: Int, locale: Locale = .current) -> String {
         let seconds = max(0, totalSeconds)
         let minutes = seconds / 60
         let remainder = seconds % 60
-        if minutes > 0 && remainder > 0 { return "\(minutes)m \(remainder)s" }
-        if minutes > 0 { return "\(minutes)m" }
-        return "\(remainder)s"
+        if minutes > 0 && remainder > 0 {
+            return String(localized: "\(minutes) min \(remainder) sec", locale: locale)
+        }
+        if minutes > 0 {
+            return String(localized: "\(minutes) min", locale: locale)
+        }
+        return String(localized: "\(remainder) sec", locale: locale)
     }
 }
 
+extension AttendanceStatus {
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .attended: language.localized("Attended")
+        case .missed: language.localized("Missed")
+        }
+    }
+}
+
+extension StationCompletion {
+    func title(in language: AppLanguage) -> String {
+        switch self {
+        case .completed: language.localized("Completed")
+        case .skipped: language.localized("Skipped")
+        case .modified: language.localized("Modified")
+        }
+    }
+}

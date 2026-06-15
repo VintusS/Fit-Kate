@@ -71,7 +71,6 @@ struct ActiveSessionView: View {
             timerCore
             Spacer(minLength: 14)
             if !bigDisplay {
-                assignments
                 controls
             } else {
                 bigDisplayControls
@@ -82,20 +81,12 @@ struct ActiveSessionView: View {
     }
 
     private var landscapeLayout: some View {
-        HStack(spacing: 24) {
-            VStack {
-                topBar
-                Spacer()
-                if !bigDisplay { assignments }
-            }
-            .frame(maxWidth: .infinity)
-            VStack {
-                Spacer()
-                timerCore
-                Spacer()
-                if bigDisplay { bigDisplayControls } else { controls }
-            }
-            .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            topBar
+            Spacer(minLength: 8)
+            timerCore
+            Spacer(minLength: 10)
+            if bigDisplay { bigDisplayControls } else { controls }
         }
         .padding(18)
     }
@@ -118,7 +109,11 @@ struct ActiveSessionView: View {
                     .frame(width: 44, height: 44)
                     .background(.white.opacity(0.1), in: Circle())
             }
-            .accessibilityLabel(bigDisplay ? "Exit big display" : "Big display")
+            .accessibilityLabel(
+                bigDisplay
+                    ? container.settings.language.localized("Exit big display")
+                    : container.settings.language.localized("Big display")
+            )
             if !bigDisplay {
                 Button { showStopConfirmation = true } label: {
                     Image(systemName: "xmark")
@@ -133,7 +128,7 @@ struct ActiveSessionView: View {
     private var timerCore: some View {
         VStack(spacing: 12) {
             if let phase = engine.currentPhase {
-                Text(phase.kind.rawValue.uppercased())
+                Text(phase.kind.title(in: container.settings.language).uppercased())
                     .font(.caption.weight(.black))
                     .tracking(2)
                     .foregroundStyle(FitKateTheme.phaseColor(phase.kind))
@@ -155,7 +150,10 @@ struct ActiveSessionView: View {
                 .lineLimit(1)
                 .contentTransition(.numericText(countsDown: true))
                 .accessibilityLabel("Time remaining")
-                .accessibilityValue(DurationFormatter.compact(engine.displaySeconds))
+                .accessibilityValue(DurationFormatter.compact(
+                    engine.displaySeconds,
+                    locale: container.settings.locale
+                ))
             ProgressView(value: engine.progress)
                 .tint(engine.currentPhase.map { FitKateTheme.phaseColor($0.kind) } ?? FitKateTheme.accent)
                 .scaleEffect(y: 1.8)
@@ -170,123 +168,77 @@ struct ActiveSessionView: View {
         .frame(maxWidth: .infinity)
     }
 
-    @ViewBuilder
-    private var assignments: some View {
-        if let phase = engine.currentPhase, !phase.assignments.isEmpty {
-            VStack(alignment: .leading, spacing: 9) {
-                Text("CLIENT ROTATION").font(.caption.weight(.bold)).tracking(1)
-                    .foregroundStyle(FitKateTheme.textSecondary)
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        ForEach(phase.assignments) { assignment in
-                            assignmentRow(assignment)
-                        }
-                    }
-                }
-                .frame(maxHeight: 180)
-            }
-            .fitKateCard()
-            .padding(.bottom, 12)
-        }
-    }
-
-    private func assignmentRow(_ assignment: ParticipantAssignment) -> some View {
-        let state = engine.completionByAssignment[assignment.id]
-        return HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(assignment.participantName).font(.subheadline.bold())
-                Text("\(assignment.stationName) • \(assignment.exerciseName)")
-                    .font(.caption).foregroundStyle(FitKateTheme.textSecondary)
-            }
-            Spacer()
-            Menu {
-                Button("Completed", systemImage: "checkmark.circle") { engine.markAssignment(assignment.id, as: .completed) }
-                Button("Modified", systemImage: "slider.horizontal.3") { engine.markAssignment(assignment.id, as: .modified) }
-                Button("Skipped", systemImage: "forward.end") { engine.markAssignment(assignment.id, as: .skipped) }
-                Divider()
-                Button("Disable \(assignment.stationName)", systemImage: "nosign", role: .destructive) {
-                    engine.disableStation(assignment.stationID)
-                }
-            } label: {
-                Image(systemName: statusIcon(state))
-                    .foregroundStyle(statusColor(state))
-                    .font(.title3)
-            }
-        }
-        .padding(.vertical, 3)
-    }
-
     private var controls: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                smallControl("-10", icon: "gobackward.10") { engine.adjustTime(by: -10) }
-                smallControl("Previous", icon: "backward.end.fill") { engine.previous() }
-                smallControl("Restart", icon: "arrow.counterclockwise") { engine.restartPhase() }
-                smallControl("+10", icon: "goforward.10") { engine.adjustTime(by: 10) }
-            }
-            HStack(spacing: 12) {
-                Button {
-                    if engine.state == .ready { engine.start() } else { engine.togglePause() }
-                } label: {
-                    Label(primaryTitle, systemImage: primaryIcon)
-                        .font(.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 17)
-                        .background(FitKateTheme.heroGradient, in: RoundedRectangle(cornerRadius: 17))
-                }
-                Button {
-                    engine.skip()
-                } label: {
-                    Image(systemName: "forward.end.fill")
-                        .font(.title3)
-                        .frame(width: 58, height: 54)
-                        .background(FitKateTheme.raisedSurface, in: RoundedRectangle(cornerRadius: 17))
-                }
-                .accessibilityLabel("Skip phase")
-            }
-        }
+        sessionControls
     }
 
     private var bigDisplayControls: some View {
-        HStack(spacing: 16) {
+        sessionControls
+    }
+
+    private var sessionControls: some View {
+        HStack(spacing: 8) {
+            compactControl("+10", icon: "goforward.10", accessibilityLabel: "Add 10 seconds") {
+                engine.adjustTime(by: 10)
+            }
+            compactControl(
+                "Previous",
+                icon: "backward.end.fill",
+                accessibilityLabel: "Previous phase",
+                disabled: engine.currentIndex == 0
+            ) {
+                engine.previous()
+            }
             Button {
                 if engine.state == .ready { engine.start() } else { engine.togglePause() }
             } label: {
-                Image(systemName: primaryIcon)
-                    .font(.title)
-                    .foregroundStyle(.white)
-                    .frame(width: 72, height: 72)
-                    .background(FitKateTheme.heroGradient, in: Circle())
+                VStack(spacing: 4) {
+                    Image(systemName: primaryIcon).font(.title3)
+                    Text(primaryTitle).font(.caption.bold())
+                }
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity)
+                .frame(height: 62)
+                .background(FitKateTheme.heroGradient, in: RoundedRectangle(cornerRadius: 17))
             }
-            Button { engine.skip() } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.title2)
-                    .frame(width: 64, height: 64)
-                    .background(FitKateTheme.raisedSurface, in: Circle())
+            .accessibilityLabel(Text(primaryTitle))
+            compactControl("Next", icon: "forward.end.fill", accessibilityLabel: "Next phase") {
+                engine.skip()
+            }
+            compactControl("-10", icon: "gobackward.10", accessibilityLabel: "Subtract 10 seconds") {
+                engine.adjustTime(by: -10)
             }
         }
     }
 
-    private func smallControl(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+    private func compactControl(
+        _ title: LocalizedStringKey,
+        icon: String,
+        accessibilityLabel: LocalizedStringKey,
+        disabled: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button(action: action) {
             VStack(spacing: 5) {
                 Image(systemName: icon).font(.headline)
-                Text(title).font(.caption2)
+                Text(title).font(.system(size: 9, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
+            .frame(width: 50, height: 58)
             .background(FitKateTheme.raisedSurface, in: RoundedRectangle(cornerRadius: 13))
         }
-        .accessibilityLabel(title)
+        .disabled(disabled)
+        .opacity(disabled ? 0.4 : 1)
+        .accessibilityLabel(Text(accessibilityLabel))
     }
 
     private var primaryTitle: String {
         switch engine.state {
-        case .ready: "Start"
-        case .running: "Pause"
-        case .paused: "Resume"
-        case .completed, .stopped: "Finished"
+        case .ready: container.settings.language.localized("Start")
+        case .running: container.settings.language.localized("Pause")
+        case .paused: container.settings.language.localized("Resume")
+        case .completed, .stopped: container.settings.language.localized("Finished")
         }
     }
 
@@ -294,23 +246,6 @@ struct ActiveSessionView: View {
         engine.state == .running ? "pause.fill" : "play.fill"
     }
 
-    private func statusIcon(_ status: StationCompletion?) -> String {
-        switch status {
-        case .completed: "checkmark.circle.fill"
-        case .modified: "slider.horizontal.3"
-        case .skipped: "forward.end.circle.fill"
-        case nil: "circle"
-        }
-    }
-
-    private func statusColor(_ status: StationCompletion?) -> Color {
-        switch status {
-        case .completed: FitKateTheme.success
-        case .modified: FitKateTheme.transition
-        case .skipped: FitKateTheme.warning
-        case nil: FitKateTheme.textSecondary
-        }
-    }
 }
 
 struct SessionReviewView: View {
@@ -326,7 +261,11 @@ struct SessionReviewView: View {
                         Image(systemName: container.sessionCoordinator.completionStatus == .completed ? "checkmark.circle.fill" : "stop.circle.fill")
                             .font(.system(size: 76))
                             .foregroundStyle(container.sessionCoordinator.completionStatus == .completed ? FitKateTheme.success : FitKateTheme.warning)
-                        Text(container.sessionCoordinator.completionStatus == .completed ? "Session complete" : "Session stopped")
+                        Text(
+                            container.sessionCoordinator.completionStatus == .completed
+                                ? container.settings.language.localized("Session complete")
+                                : container.settings.language.localized("Session stopped")
+                        )
                             .font(.system(.largeTitle, design: .rounded, weight: .black))
                         if let engine = container.sessionCoordinator.engine {
                             HStack {
@@ -334,7 +273,8 @@ struct SessionReviewView: View {
                                 reviewMetric("\(engine.compiled.participants.count)", "Clients")
                                 reviewMetric(
                                     DurationFormatter.compact(
-                                        Int((engine.endedAt ?? Date()).timeIntervalSince(engine.startedAt ?? Date()))
+                                        Int((engine.endedAt ?? Date()).timeIntervalSince(engine.startedAt ?? Date())),
+                                        locale: container.settings.locale
                                     ),
                                     "Elapsed"
                                 )
@@ -344,9 +284,11 @@ struct SessionReviewView: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("Session notes").font(.headline)
                             TextEditor(text: $notes)
-                                .frame(minHeight: 130)
+                                .scrollContentBackground(.hidden)
                                 .padding(8)
-                                .background(FitKateTheme.raisedSurface, in: RoundedRectangle(cornerRadius: 14))
+                                .frame(minHeight: 130)
+                                .background(FitKateTheme.raisedSurface)
+                                .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
                         .fitKateCard()
                         Button {
@@ -368,7 +310,7 @@ struct SessionReviewView: View {
         }
     }
 
-    private func reviewMetric(_ value: String, _ label: String) -> some View {
+    private func reviewMetric(_ value: String, _ label: LocalizedStringKey) -> some View {
         VStack {
             Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.6)
             Text(label).font(.caption).foregroundStyle(FitKateTheme.textSecondary)

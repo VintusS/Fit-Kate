@@ -38,10 +38,13 @@ final class SessionCoordinator {
 
     func begin(plan: WorkoutPlan, participants: [ParticipantSeed]) {
         do {
-            let compiled = try WorkoutCompiler().compile(plan: plan.snapshot, roster: participants)
+            let compiled = try WorkoutCompiler(language: settings.language)
+                .compile(plan: plan.snapshot, roster: participants)
             completionStatus = nil
             engine = makeEngine(compiled: compiled)
             isPresentingSession = true
+        } catch let error as WorkoutValidationError {
+            lastError = error.localizedDescription(locale: settings.locale)
         } catch {
             lastError = error.localizedDescription
         }
